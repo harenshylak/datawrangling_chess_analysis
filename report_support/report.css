@@ -1,0 +1,43 @@
+:root { --ink:#173047; --teal:#236775; --muted:#526371; --line:#d6e0e6; }
+body { color:var(--ink); font-size:1rem; line-height:1.65; }
+#title-block-header { border-bottom:4px solid var(--teal); padding-bottom:1.4rem; margin-bottom:2rem; }
+h1.title { font-size:2.65rem; line-height:1.14; max-width:900px; }
+.subtitle { color:var(--muted); font-size:1.15rem; }
+h2 { margin-top:3rem; padding-top:.6rem; border-top:1px solid var(--line); }
+h3 { margin-top:1.8rem; }
+.lead { font-size:1.15rem; max-width:58rem; }
+.facts { display:flex; gap:1.5rem; flex-wrap:wrap; margin:1.6rem 0 2.3rem; }
+.fact { flex:1; min-width:180px; padding:1rem 1.1rem; background:#edf3f5; border-left:3px solid var(--teal); }
+.fact strong { display:block; font-size:1.8rem; line-height:1.2; }
+.fact span { color:var(--muted); font-size:.9rem; }
+.flow { display:grid; grid-template-columns:repeat(4,1fr); gap:.6rem; margin:1.5rem 0; }
+.flow div { padding:.9rem; background:#f4f6f8; border:1px solid var(--line); }
+.flow small { display:block; color:var(--muted); }
+.table-wrap { overflow-x:auto; max-width:100%; margin:1.25rem 0; }
+table { width:100%; font-size:.91rem; }
+thead { background:#edf3f5; }
+th,td { vertical-align:top; padding:.55rem .65rem !important; }
+td { overflow-wrap:anywhere; }
+.weather-example th:nth-child(-n+2),
+.weather-example td:nth-child(-n+2) { white-space:nowrap; overflow-wrap:normal; }
+.source-code { margin:1.1rem 0; border:1px solid var(--line); border-radius:4px; }
+.source-code > summary { cursor:pointer; padding:.8rem 1rem; background:#f4f6f8; font-weight:600; }
+.source-code > div { padding:.6rem 1rem; }
+.source-code pre { max-height:650px; overflow:auto; font-size:.79rem; }
+.evidence { margin:1.5rem 0; }
+.evidence img { border:1px solid var(--line); width:100%; height:auto; }
+.raw-evidence { margin:1.3rem 0; }
+.raw-evidence figure > p { max-height:510px; overflow:hidden; }
+.raw-evidence.raw-chess figure > p { max-height:650px; }
+.raw-evidence img { width:100%; height:auto; }
+.raw-evidence figure { margin:0; }
+.caption { color:var(--muted); font-size:.86rem; margin-top:.5rem; }
+.download { display:inline-block; margin:.3rem .6rem .3rem 0; padding:.55rem .9rem; border:1px solid var(--teal); border-radius:4px; color:var(--teal); font-weight:600; text-decoration:none; }
+.coverage-row { display:grid; grid-template-columns:190px 1fr 85px; align-items:center; gap:.8rem; margin:.55rem 0; font-size:.88rem; }
+.coverage-track { height:20px; background:#e9eef1; border-radius:2px; }
+.coverage-track span { display:block; height:100%; background:var(--teal); }
+.callout { border-left-color:var(--teal) !important; }
+figure figcaption { color:var(--muted); font-size:.88rem; }
+#TOC { font-size:.86rem; }
+@media(max-width:800px) { .flow {grid-template-columns:1fr 1fr;} h1.title {font-size:2rem;} .coverage-row {grid-template-columns:130px 1fr 65px;} }
+@media print { details.source-code {break-inside:avoid;} .source-code pre {max-height:none;} }

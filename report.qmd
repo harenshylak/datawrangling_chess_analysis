@@ -1,0 +1,721 @@
+---
+title: "Chess openings and game performance"
+subtitle: "Team 5 Data Wrangling"
+lang: en
+format:
+  html:
+    embed-resources: true
+    self-contained: true
+    df-print: paged
+    theme:
+      - cosmo
+      - report_support/offline.scss
+    css: report_support/report.css
+    toc: true
+    toc-depth: 3
+    toc-title: "In this report"
+    number-sections: true
+    code-copy: true
+    code-overflow: scroll
+    link-external-newwindow: true
+    lightbox: false
+execute:
+  echo: true
+  warning: false
+  message: false
+  error: false
+engine: knitr
+---
+
+| | |
+|---|---|
+| **Project group** | Team 5 Data Wrangling |
+| **Student 1** | Haren Shylak (UT EID: HM28597) |
+| **Student 2** | Nikhilesh Selvam (UT EID: NS39567) |
+
+```{r}
+#| label: project-environment
+#| include: false
+source("report_support/course_environment.R")
+# Register the workbook reader and plot library before Python starts.
+reticulate::py_require(c("openpyxl", "matplotlib"))
+```
+
+## Course setup
+
+The course setup checks the software versions and loads the packages used below.
+
+```{r}
+#| label: course-setup-r
+#| message: false
+#| results: hold
+#| code-fold: true
+#| code-summary: "Course setup (R): check versions and load packages"
+
+# Checks that R and each package are installed and new enough for this course.
+# Stops with a list of everything that needs fixing, and how to fix it.
+check_course_versions <- function(required, area) {
+  problems <- character(0)
+  to_install <- character(0)
+  found <- character(0)
+  for (name in names(required)) {
+    need <- required[[name]]
+    if (name == "R") {
+      have <- getRversion()
+      if (have < need) {
+        problems <- c(problems, sprintf(
+          "R is version %s; this course needs %s or newer. Install the current R from https://cran.r-project.org/ (see https://howisonlab.github.io/datawrangling/current/rtidyverse/rstudio_installation.html), then reinstall your packages.",
+          have, need))
+      }
+      found <- c(found, paste("R", have))
+    } else if (!nzchar(system.file(package = name))) {
+      problems <- c(problems, sprintf("%s is not installed.", name))
+      to_install <- c(to_install, name)
+    } else {
+      have <- packageVersion(name)
+      if (have < need) {
+        problems <- c(problems, sprintf(
+          "%s is version %s; this course needs %s or newer.", name, have, need))
+        to_install <- c(to_install, name)
+      } else if (isNamespaceLoaded(name) && getNamespaceVersion(name) != have) {
+        problems <- c(problems, sprintf(
+          "%s %s is installed, but this R session is still using %s. Restart R.",
+          name, have, getNamespaceVersion(name)))
+      }
+      found <- c(found, paste(name, have))
+    }
+  }
+  if (length(problems) > 0) {
+    fix <- "In RStudio choose Session > Restart R"
+    if (length(to_install) > 0) {
+      fix <- paste0(fix, ", then run this in the Console:\n  install.packages(c(",
+                    paste0('"', to_install, '"', collapse = ", "), "))\n")
+    }
+    stop("Course setup (", area, ") found problems:\n  - ",
+         paste(problems, collapse = "\n  - "), "\n\n",
+         fix, "\nThen run the setup chunk(s) again.", call. = FALSE)
+  }
+  cat("Course setup OK (", area, "): ", paste(found, collapse = ", "), "\n", sep = "")
+}
+
+check_course_versions(c(
+  R = "4.5.0",         # CRAN builds Mac/Windows packages for the current and previous R only
+  tidyverse = "2.0.0",
+  dplyr = "1.2.0",     # recode_values() and replace_values()
+  tidyr = "1.3.0",     # separate_wider_delim()
+  gt = "1.0.0",        # needed by gtExtras
+  gtExtras = "0.6.1"   # works with ggplot2 4
+), "R")
+
+library(tidyverse)
+library(gt)
+library(gtExtras)
+```
+
+```{r}
+#| label: course-setup-python
+#| message: false
+#| results: hold
+#| code-fold: true
+#| code-summary: "Course setup (Python): check reticulate and choose Python packages"
+
+# needs check_course_versions() from the Course setup (R) chunk
+check_course_versions(c(
+  reticulate = "1.41.0"  # py_require()
+), "Python")
+
+library(reticulate)
+# reticulate sets up a Python with these packages for us (the first run downloads them).
+# This must run before any python chunk: if Python has already started, restart R first.
+py_require(c(
+  "pandas>=3.0",         # pd.col() in assign
+  "numpy",
+  "pyjanitor"            # clean_names() for snake_case column names
+), python_version = ">=3.11")
+```
+
+```{python}
+#| label: course-setup-python-imports
+#| code-fold: true
+#| code-summary: "Course setup (Python): import packages"
+import sys
+import pandas as pd
+import numpy as np
+import janitor
+from io import StringIO
+
+print("Course setup OK (Python): Python", sys.version.split()[0], "pandas", pd.__version__)
+```
+
+```{r}
+#| label: course-setup-sql
+#| message: false
+#| results: hold
+#| code-fold: true
+#| code-summary: "Course setup (SQL): check versions and connect to DuckDB"
+
+# needs check_course_versions() from the Course setup (R) chunk
+check_course_versions(c(
+  DBI = "1.0.0",
+  duckdb = "1.5.5"     # duckdb(shared_home = FALSE)
+), "SQL")
+
+library(DBI)
+library(duckdb)
+options(duckdb.enable_rstudio_connection_pane = TRUE)
+
+# a temporary in-memory database, nothing saved to a file
+drv <- duckdb(shared_home = FALSE)
+con <- dbConnect(drv)
+```
+
+## Project packages
+
+We use `readxl` to read the original game workbook, `digest` to check the source
+files, and Matplotlib and ggplot2 for the charts.
+
+```{r}
+#| label: project-packages-r
+#| echo: true
+#| code-fold: true
+reticulate::py_require(c("openpyxl", "matplotlib"))
+library(readxl)
+library(digest)
+library(ggplot2)
+```
+
+```{python}
+#| label: project-packages-python
+#| echo: true
+#| code-fold: true
+import matplotlib.pyplot as plt
+```
+
+```{r}
+#| label: report-presentation-helpers
+#| include: false
+run_checked <- function(command, args) {
+  log <- system2(command, args, stdout = TRUE, stderr = TRUE)
+  status <- attr(log, "status")
+  if (!is.null(status) && status != 0L) stop(paste(log, collapse = "\n"))
+  log
+}
+source("report_support/template_helpers.R")
+```
+
+## Project description
+
+We are using a personal Chess.com game history to answer a simple question.
+**Which opening families have the highest and lowest win rates among openings
+with enough games to compare?**
+Before counting results, we need to resolve detailed and inconsistent opening
+labels against the Lichess opening reference. Otherwise, related names can end
+up in separate groups, and a careless reference join can repeat games.
+
+We also wanted to try a quirky side question. **Does my chess performance change
+with the weather? Do I win more on sunny days or gloomy days?** The NOAA file
+does not contain sunshine or cloud cover, so the comparison we can actually make
+is between cooler, moderate and hotter Chennai days. Connecting daily weather
+to individual games means working with different date formats and grains,
+shorter coverage and missing measurements.
+
+We followed the same cleaning, matching and summarizing rules in all four
+implementations. The sections below explain those decisions and show how each
+tool carries them out. The analysis includes one opening comparison and one
+descriptive temperature comparison.
+
+## Data sources
+
+There are **three source groups from three organizations**. Lichess's five files
+are partitions of one reference dataset, not five independent game datasets.
+The counts below describe the files used in this project. Their original
+download dates, export settings and Lichess version identifier were not recorded.
+We keep these copies unchanged so that all four versions use the same sources.
+
+| Dataset | Organization | Source link | Format | What is one row? |
+| --- | --- | --- | --- | --- |
+| Personal game history (`mygames_chesscom.xlsx`) | Chess.com | [Originating service](https://www.chess.com/) | Excel workbook, `Sheet1` | One played game |
+| Opening reference (`a.tsv` through `e.tsv`) | Lichess | [Official reference](https://github.com/lichess-org/chess-openings) | Five TSV files | One named opening/move-sequence entry |
+| Chennai daily weather (`noaa_chennai_daily_raw.csv`) | NOAA/NCEI | [Station data service](https://www.ncei.noaa.gov/access/search/documentation/data-service/) | CSV | One station-day |
+
+The game workbook has 962 rows and 25 columns, covering May 16, 2014 through
+January 8, 2026. The five opening-reference files append to 3,865 rows. NOAA has
+4,107 rows and 14 columns, covering May 16, 2014 through August 24, 2025.
+
+### Chess.com: the fact table
+
+The workbook contains 962 unique game IDs, 405 distinct game dates and 478 distinct
+raw opening labels. `userResult` records 453 wins, 437 losses, 47 draws and 25
+abandoned games. It gives the result from the player's perspective. The separate `result`
+field contains detailed result codes, which we keep for reference. Time
+classes are rapid (657), blitz (302) and daily (3).
+
+::: {.raw-evidence .raw-chess}
+![Five rows from the original game workbook with selected columns. Leading spaces in the date text may not be visible in this preview.](images/raw/raw_chess.png){#fig-raw-chess fig-alt="Five rows from the original game workbook with selected columns. Leading spaces in the date text may not be visible in this preview."}
+:::
+
+The workbook stores dates as padded text with dots in `date` and as an
+Excel date/time value in `gameDate`. Our audit found that they represent the same
+calendar dates. We use the calendar date from `gameDate` and check it against the
+parsed text. The weather join uses these supplied dates. It does not tell us
+where a game was played or justify a timezone adjustment.
+
+### Lichess: a reference at a different grain
+
+The [official Lichess opening reference](https://github.com/lichess-org/chess-openings)
+organizes names hierarchically and distributes the data over ECO volumes A–E.
+Each implementation reads and appends those original files programmatically.
+Its reference entries can repeat an opening name for different move sequences.
+These entries describe openings rather than games in this player's history.
+
+| File | Rows | ECO range |
+| --- | ---: | --- |
+| a.tsv | 823 | A00–A99 |
+| b.tsv | 781 | B00–B99 |
+| c.tsv | 1,250 | C00–C99 |
+| d.tsv | 644 | D00–D99 |
+| e.tsv | 367 | E00–E99 |
+| **Appended** | **3,865** | **A00–E99** |
+
+::: {.raw-evidence}
+![An excerpt from the supplied Lichess file a.tsv, showing opening names and move sequences.](images/raw/raw_lichess.png){#fig-raw-lichess fig-alt="An excerpt from the supplied Lichess file a.tsv, showing opening names and move sequences."}
+:::
+
+There are 500 ECO codes, 3,177 unique full names and 149 preliminary families
+derived before the first colon. There are no missing `eco`, `name` or `pgn`
+values and no duplicate complete raw rows. However, 308 names occur in more than
+one entry and 108 names span multiple ECO codes. Consequently, a full name is not
+a unique game lookup key. We therefore use this reference to assign opening
+families. We do not assign a single ECO code or claim an exact variation from the
+name alone, and we have not replayed the games to verify their positions.
+
+### NOAA: daily enrichment with incomplete measurements
+
+The station is **MADRAS MINAMBAKKAM, IN**, with station ID **IN020040900**. Dates are unique, but
+12 calendar dates are absent inside the station's coverage range. These are
+missing rows, distinct from dates that exist with a missing measurement.
+
+::: {.raw-evidence}
+![An excerpt from the original NOAA file. Missing measurements are displayed as “(missing)” in this preview.](images/raw/raw_weather.png){#fig-raw-weather fig-alt="An excerpt from the original NOAA file. Missing measurements are displayed as “(missing)” in this preview."}
+:::
+
+```{r}
+#| results: asis
+fields <- c("PRCP", "TAVG", "TMAX", "TMIN")
+audit_weather <- read_csv("data/raw/weather/noaa_chennai_daily_raw.csv", show_col_types = FALSE, progress = FALSE)
+n <- vapply(fields, function(field) sum(is.na(audit_weather[[field]])), numeric(1))
+tbl(data.frame(Field = fields, `Missing observations` = n,
+               `Missing percent` = sprintf("%.2f%%", n / nrow(audit_weather) * 100),
+               check.names = FALSE), "Missing measurements in the 4,107 original NOAA rows")
+```
+
+TAVG spans 72–96 in the local file, which supports interpreting it as Fahrenheit,
+but the export settings were not retained. NOAA's [Access Data Service documentation](https://www.ncei.noaa.gov/access/search/documentation/data-service/)
+allows different output units, so it cannot establish the settings used for this
+CSV. Every Celsius value is therefore conditional on an **inferred Fahrenheit
+interpretation**. PRCP units remain unverified, and many precipitation
+measurements are missing. We use temperature for the weather comparison.
+
+## Data model
+
+### Target grain and schema
+
+The final game table keeps **one row = one Chess.com game**. We first build an
+opening lookup with one family per distinct game label and check that NOAA has
+one station and unique dates. We then use left joins to attach both to games.
+Every game stays in the table, with missing values where a match is unavailable.
+
+<div class="flow">
+<div><strong>Original sources</strong><small>962 games, five reference volumes, 4,107 station-days</small></div>
+<div><strong>Prepare references</strong><small>Append, derive families, resolve names, type dates</small></div>
+<div><strong>Enrich games</strong><small>Unique opening lookup and daily-weather left join</small></div>
+<div><strong>Validate and summarize</strong><small>962 unique games retained with explicit analysis filters</small></div>
+</div>
+
+The 22-column game table keeps the original opening and outcome beside their
+standardized versions. It also keeps game IDs as text, ratings, analysis
+eligibility, how each opening was matched and selected weather fields. We audit
+TMAX and TMIN but do not use them in the final analysis. The opening summary has
+one row per family, with games, wins, losses, draws and win rate.
+
+<details class="source-code"><summary>Complete 22-column game schema</summary><div>
+
+```{r}
+#| results: asis
+schema <- as.data.frame(jsonlite::fromJSON("report_support/schema.json"))
+names(schema) <- c("Field", "Logical type", "Meaning")
+tbl(schema)
+```
+
+</div></details>
+
+We keep all 25 abandoned games and mark them with `analysis_eligible = false`.
+The two games labeled `Undefined` also remain, with no assigned opening family.
+The opening comparison uses only games with an eligible result and a known
+family. Abandoned games are excluded from both analyses.
+
+### Source grains in a few rows {#sec-grain-examples}
+
+A few actual rows make the join problem easier to see. These two Chess.com
+games were played on the same day, but have different IDs, openings and results.
+They must remain two separate records after both joins.
+
+```{r}
+#| results: asis
+chess_rows <- readxl::read_excel("data/raw/chesscom/mygames_chesscom.xlsx") |>
+  mutate(gameId = as.character(gameId)) |>
+  filter(gameId %in% c("839446636", "839478272")) |>
+  select(gameId, date, gameDate, userResult, opening)
+names(chess_rows) <- c("Game ID", "Original date text", "gameDate", "Result", "Original opening")
+tbl(chess_rows, "Two original game records on June 20, 2014")
+```
+
+Lichess describes opening lines rather than played games. The following rows
+all belong to the Italian Game family, but name different reference entries.
+Joining games onto every row of that family would multiply the game records.
+We instead build a lookup with one resolved family per distinct Chess.com label.
+
+```{r}
+#| results: asis
+lichess_rows <- read_tsv("data/raw/lichess/c.tsv", show_col_types = FALSE, progress = FALSE) |>
+  filter(str_starts(name, "Italian Game")) |>
+  slice_head(n = 3) |>
+  select(eco, name, pgn)
+# Show move notation verbatim rather than letting a leading "1." become a list.
+lichess_rows <- lichess_rows |>
+  mutate(across(everything(), htmltools::htmlEscape),
+         pgn = paste0("<code>", pgn, "</code>"))
+tbl(lichess_rows, "Three original Lichess entries within one family", escape = FALSE)
+```
+
+NOAA has one row per station-day. Its June 20 observation can be attached to
+both games above. That repeats the weather values across games, which is
+expected. It must not create extra game rows. The other two dates below also
+show why a missing precipitation measurement and a recorded zero are different.
+PRCP is shown on its supplied scale because its units are unverified.
+
+```{r}
+#| results: asis
+weather_rows <- read_csv("data/raw/weather/noaa_chennai_daily_raw.csv",
+  col_types = cols(.default = col_character()), show_col_types = FALSE, progress = FALSE) |>
+  filter(DATE %in% c("2014-06-20", "2014-06-22", "2025-08-24")) |>
+  select(DATE, TAVG, PRCP)
+tbl(weather_rows, "Original NOAA rows: missing PRCP, measured PRCP and recorded zero")
+```
+
+The join sequence is therefore **games → unique opening lookup → unique daily
+weather**. Both are many-to-one left joins. We check the lookup keys before
+joining, then check that all 962 game IDs still occur exactly once afterward.
+Each implementation below reads the original files for its own transformations.
+
+## Workflow
+
+Each step explains one part of the work, then shows its implementation and
+output in four tabs. Selecting a framework keeps that choice across the steps.
+We use the same naming rules in all four versions, but each version reads and
+prepares the original data itself.
+
+The R, Python and SQL code runs when this report is rendered. Power Query runs
+in Excel Desktop and loads its results into worksheet tables. The Excel tabs
+show the query code, editor screenshots and saved results from the November 15,
+2026 refresh. The screenshots show query previews, while the comparisons use the
+saved worksheet tables. Rendering the report reads those tables without
+refreshing Excel.
+
+{{< include report_support/template_workflow.qmd >}}
+
+```{r}
+#| label: prepare-report-figures
+#| include: false
+# Copy the newly generated charts into the report's image folder.
+dir.create("images/figures", recursive = TRUE, showWarnings = FALSE)
+report_figures <- c("tidyverse_opening_win_rates.png", "pandas_opening_win_rates.png",
+                    "pandas_weather_win_rates.png")
+stopifnot(all(file.copy(file.path("figures", report_figures),
+                       file.path("images/figures", report_figures), overwrite = TRUE)))
+```
+
+### Show the analysis outputs
+
+We count wins, losses and draws within each resolved family, then calculate
+`wins / games`. The opening comparison excludes 25 abandoned games and two
+`Undefined` openings, giving 935 eligible games. We display families with at least ten games.
+This retains 18 families and 842 games (90.05% of 935). The full summary
+still retains families below that threshold. This limits the influence of very small groups.
+Ten games is still a small sample, so the rankings need to be interpreted with care.
+
+The weather summary uses eligible games with a matched date and TAVG,
+whether or not their opening was resolved. It contains 856 games
+on 342 dates. The inspected temperature distribution supplied fixed cut points
+of 83 and 88. Cooler includes values `<=83`, moderate includes values
+`>83 and <=88`, and hotter includes values `>88`. These are
+sample-relative groups on the original scale, interpreted as Fahrenheit.
+
+::: {.panel-tabset group="framework"}
+## R tidyverse
+
+The R chart uses the win rates and game counts from its opening summary.
+
+```{r}
+#| label: r-analysis-output
+#| results: asis
+tbl(rate_table(opening_summary_display), "R's displayed opening summary")
+tbl(weather_summary, "R's independent temperature summary")
+```
+
+![Opening win rates from the independently computed R result.](images/figures/tidyverse_opening_win_rates.png){fig-alt="Opening-family win rates from R tidyverse with sample sizes"}
+
+## Python pandas
+
+The Python chart and tables use the opening and weather summaries calculated
+from its game table.
+
+```{python}
+#| label: python-analysis-output
+#| results: asis
+print(opening_summary_display.head(5).to_html(index=False))
+print(weather_summary.to_html(index=False))
+```
+
+![Opening win rates from the independently computed Pandas result.](images/figures/pandas_opening_win_rates.png){fig-alt="Opening-family win rates from Pandas with sample sizes"}
+
+## DuckDB SQL
+
+SQL calculates the summaries, and R draws the chart from those result rows.
+
+```{sql connection=con, output.var="sql_plot_rows"}
+--| label: sql-analysis-output
+--| echo: true
+SELECT * FROM opening_summary_display
+ORDER BY win_rate DESC, games DESC, opening_family;
+```
+
+```{r}
+#| label: sql-analysis-chart
+#| fig-alt: "Opening-family win rates calculated by DuckDB SQL with at least ten eligible games per family"
+#| echo: true
+#| code-fold: true
+#| fig-width: 9
+#| fig-height: 7
+sql_opening_plot <- ggplot(sql_plot_rows,
+  aes(x = reorder(opening_family, win_rate), y = win_rate)) +
+  geom_col(fill = "#366a89") +
+  coord_flip() +
+  scale_y_continuous(limits = c(0, 1), labels = scales::label_percent()) +
+  labs(x = NULL, y = "Win rate", title = "Opening performance from DuckDB SQL",
+       caption = "A descriptive comparison of families with at least ten eligible games.") +
+  theme_minimal()
+print(sql_opening_plot)
+```
+
+```{sql connection=con}
+--| label: sql-weather-output
+--| echo: true
+SELECT temperature_band, games, wins, losses, draws, win_rate
+FROM weather_summary ORDER BY band_order;
+```
+
+## Excel Power Query
+
+`OpeningSummaryDisplay` and `WeatherSummary` are loaded as worksheet tables.
+The opening chart uses the opening-summary table. These are Excel's own results,
+read from the saved workbook for this report.
+
+```{r}
+#| label: excel-analysis-output
+#| results: asis
+tbl(readxl::read_excel("excel/chess_analysis.xlsx", sheet = "OpeningSummaryDisplay"),
+    "Opening summary in Excel")
+tbl(readxl::read_excel("excel/chess_analysis.xlsx", sheet = "WeatherSummary"),
+    "Temperature summary in Excel")
+```
+
+![Excel opening chart and the Power Query summary used to create it.](images/power_query/08_final_opening_chart.png){fig-alt="Excel opening chart with its Power Query summary table"}
+:::
+
+## Results
+
+```{r}
+#| label: final-validation-and-presentations
+#| include: false
+run_checked(Sys.which("Rscript"), "r/compare_with_pandas.R")
+run_checked(".venv-duckdb/bin/python", "sql/compare_outputs.py")
+run_checked(reticulate::py_config()$python, "excel/export_and_compare.py")
+source("report_support/report_helpers.R")
+```
+
+### Opening performance
+
+Nimzowitsch Defense has the highest displayed win rate, 6 wins in 10 games (60.0%).
+Queen's Gambit Accepted has the lowest, 4 in 13 (30.8%). More frequent groups
+provide context. French Defense has 90 wins in 179 games (50.3%), and Ruy Lopez
+has 68 in 124 (54.8%). These describe one person's history across different
+ratings, colors, years and time controls. They do not establish an opening's
+intrinsic strength.
+
+```{r}
+#| label: final-opening-results
+opening_display |>
+  select(opening_family, games, wins, losses, draws, win_rate) |>
+  gt() |>
+  tab_header(title = "Opening performance", subtitle = "Families with at least ten eligible games") |>
+  cols_label(opening_family = "Opening family", games = "Games", wins = "Wins",
+             losses = "Losses", draws = "Draws", win_rate = "Win rate") |>
+  fmt_integer(columns = c(games, wins, losses, draws)) |>
+  fmt_percent(columns = win_rate, decimals = 1) |>
+  tab_source_note("Personal Chess.com games with opening families resolved using the Lichess reference and documented naming rules.")
+```
+
+### The small temperature comparison
+
+Win rates are 51.8% on cooler-category days, 55.6% on moderate days and 39.9%
+on hotter days. Several games share a weather date, and the station does not
+establish the player's location. This comparison cannot show that weather caused
+the differences. The original export units remain unverified. The Fahrenheit interpretation and
+Celsius conversions therefore remain assumptions.
+
+```{r}
+#| label: final-weather-results
+weather_summary |>
+  select(temperature_band, games, wins, losses, draws, win_rate) |>
+  gt() |>
+  tab_header(title = "A small Chennai temperature comparison",
+             subtitle = "856 eligible games on 342 dates with unverified TAVG units") |>
+  cols_label(temperature_band = "Temperature group", games = "Games", wins = "Wins",
+             losses = "Losses", draws = "Draws", win_rate = "Win rate") |>
+  fmt_integer(columns = c(games, wins, losses, draws)) |>
+  fmt_percent(columns = win_rate, decimals = 1) |>
+  tab_source_note("Groups use original-scale boundaries 83 and 88, interpreted as Fahrenheit. Missing measurements remain missing.")
+```
+
+![The secondary descriptive temperature comparison.](images/figures/pandas_weather_win_rates.png){fig-alt="Win rates for cooler, moderate and hotter temperature groups. Inferred Fahrenheit units are unverified."}
+
+### Agreement across the four approaches
+
+Matching totals could hide a game assigned to the wrong family. We therefore
+compare games by ID and check all 22 fields, including missing values, before
+comparing the grouped results. Names, dates and counts must agree exactly.
+For calculated rates and converted temperatures, we allow numerical differences
+up to `1e-10` before rounding.
+
+```{r}
+#| results: asis
+metric_names <- c("chess_raw_rows", "lichess_combined_rows", "lichess_opening_families",
+                  "opening_final_matched_games", "opening_final_unmatched_games",
+                  "opening_represented_families", "rows_after_weather_join",
+                  "weather_date_matched_games", "opening_eligible_games",
+                  "opening_display_families", "opening_display_games", "weather_eligible_games")
+metric_labels <- c("Original games", "Appended Lichess entries", "Canonical reference families",
+                   "Opening-matched games", "Opening-unresolved games", "Represented families",
+                   "Final game rows", "Exact weather-date matches", "Eligible opening games",
+                   "Displayed families", "Games in displayed ranking", "Eligible temperature games")
+parity <- data.frame(Measure = metric_labels)
+for (f in frameworks) parity[[f]] <- vapply(metric_names, metric, numeric(1), framework = f)
+names(parity) <- c("Measure", "Pandas", "tidyverse", "DuckDB", "Power Query")
+tbl(parity, "Independently measured values agree across all four frameworks", digits = 0)
+```
+
+Each version passes all **73 checks of source counts, matches and summaries**
+using its own results. Excel also passes 19 quality checks and five checks of
+the opening-matching rules. The table below compares Excel's saved tables with
+each of the other three implementations.
+
+```{r}
+#| results: asis
+validation_files <- c("games.csv", "opening_summary_all.csv", "opening_summary_display.csv", "weather_summary.csv", "validation_metrics.csv")
+outcome <- comparison |> group_by(file) |>
+  summarise(`Rows per framework` = first(power_query_rows), `Fields compared` = first(columns),
+            `References compared with Power Query` = n(), `Value/key differences` = sum(mismatches), .groups = "drop") |>
+  mutate(file = factor(file, levels = validation_files)) |> arrange(file) |> rename(Output = file)
+tbl(outcome, "All 15 Power Query/reference comparisons passed", digits = 0)
+```
+
+All 15 comparisons pass. The game records and grouped results agree, including
+which values are missing. Calculated rates agree within the stated tolerance.
+Checksums also confirm that the seven original source files are unchanged.
+
+## A challenge we are proud to have solved
+
+The main challenge was getting Chess.com and Lichess to agree on opening
+families while keeping one row per game. Some differences were straightforward.
+`Caro Kann Defense` and `Caro-Kann Defense` share a comparison key once punctuation
+and spacing are standardized. Other labels needed a decision about their meaning.
+Removing punctuation from `Kings Fianchetto Opening 1...e6 2.Bg2` could not supply
+the connection to Lichess's `Hungarian Opening`.
+
+Recognizing a family at the start of a label helped, but choosing the first
+possible family would also lose detail. `Center Game Accepted Normal Variation`
+starts with both `Center Game` and `Center Game Accepted`. We keep the longer
+valid family. Step 3 shows the two candidates and then follows the same five
+labels through each tool, so this choice can be inspected directly.
+
+Prefix matching covered 840 games. Reviewing the unresolved labels led to 14
+documented naming rules, which recovered another 120. We distinguish alternate
+names, such as King's Fianchetto and Hungarian, from deliberate family grouping,
+such as Giuoco Piano under Italian Game. The broad Queen's Pawn grouping is also
+an explicit choice. Keeping the original label and rule ID makes those decisions
+visible after the match.
+
+The final lookup resolves 960 of the 962 games. The two `Undefined` openings stay
+unresolved. We assign a family once per distinct raw label before joining the
+lookup back to games. This prevents Lichess's many reference variations from
+repeating a game. Both joins retain all 962 unique game IDs, and the four implementations
+agree on their family assignments. We can follow an original label through the
+lookup and explain both its final family and the rule used to reach it.
+
+## Learning new tools
+
+We were already comfortable with Python and SQL, so we completed the workflow in
+Python first. Working through the opening names, weather join and summaries in
+Pandas helped us settle the full sequence. Once that version worked, we felt
+comfortable with the workflow and used it as a guide for the other versions.
+Each implementation still started from the original files and applied the same
+rules independently.
+
+R tidyverse was one of the main things we learned in this course. We expressed familiar operations
+using `mutate()` for
+calculated columns, `left_join()` for the lookups, and `group_by()` with
+`summarise()` for the results. Breaking the work into the same small steps made
+it easier to connect the R code to what we had already done in Pandas and check
+the table at each stage.
+
+Although SQL was familiar, integrating DuckDB with R and Quarto was new for us.
+We used an R database connection to run SQL chunks and bring their results into
+the report. Reading the original Excel workbook also needed some care. DuckDB
+initially inferred a numeric type for `wonBy`, then failed when it reached text.
+Specifying the column types let SQL read the workbook directly.
+
+Power Query gave us another way to build the same workflow inside Excel. We
+connected the local files, appended the five Lichess volumes, merged the opening
+lookup and weather table, and used Group By for the summaries. The Applied Steps
+pane made the changes to each table visible. We also had to handle the local
+file paths and the workbook's setting for combining sources. Refreshing the
+queries loads the results into worksheet tables, which the report can read.
+Rendering Quarto does not refresh them. Comparing game IDs, opening assignments
+and missing weather values across all four versions helped us check that the
+different tools were carrying out the same workflow.
+
+## Implementation references {.unnumbered}
+
+The core workflow uses the course's dataframe and SQL operations to append files,
+select and filter rows, calculate columns, prepare text, join lookups and group
+outcomes. The [Pandas transforms notes](https://howisonlab.github.io/datawrangling/current/python_pandas/python_pandas_intro.html)
+cover column expressions and method chains. The [SQL joins](https://howisonlab.github.io/datawrangling/current/sql_transforms/sql_joins.html)
+and [grouping notes](https://howisonlab.github.io/datawrangling/current/sql_transforms/sql_group_aggregate.html)
+support the lookup and summary stages. The
+[course project template](https://howisonlab.github.io/datawrangling/current/project_examples/final_project_template.html)
+provides the report structure and synchronized framework tabs.
+
+Implementation details are supported by the documentation for
+[dplyr's `bind_rows()`](https://dplyr.tidyverse.org/reference/bind_rows.html),
+[Power Query merges](https://learn.microsoft.com/en-us/power-query/merge-queries-overview),
+[DuckDB's Excel reader](https://duckdb.org/docs/2.0/core_extensions/excel), and
+[ggplot2's `geom_col()`](https://ggplot2.tidyverse.org/reference/geom_bar.html).
+We used these references for appending files, choosing compatible join-key
+types, reading the Excel workbook and plotting the calculated summaries.
+
+```{r}
+#| label: report-connection-cleanup
+#| include: false
+DBI::dbDisconnect(con, shutdown = TRUE)
+```

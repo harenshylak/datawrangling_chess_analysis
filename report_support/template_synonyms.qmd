@@ -1,0 +1,121 @@
+```{r}
+#| label: explain-naming-results
+#| include: false
+report_labels <- labels
+report_games <- chess |> select(raw_opening = opening) |>
+  left_join(report_labels, by = "raw_opening", relationship = "many-to-one")
+report_stage_counts <- c(sum(!is.na(report_games$raw_exact_family)),
+  sum(!is.na(report_games$normalized_exact_family)),
+  sum(!is.na(report_games$prefix_family)), sum(!is.na(report_games$opening_family)))
+stopifnot(identical(as.numeric(report_stage_counts), c(81, 94, 840, 960)))
+stage_table <- data.frame(
+  Stage = c("Raw family equality", "Normalized equality", "Longest family prefix", "After reviewed naming rules"),
+  `Matched games` = sprintf("%d (%.2f%%)", as.integer(report_stage_counts), 100 * report_stage_counts / nrow(report_games)),
+  `Unmatched games` = as.integer(nrow(report_games) - report_stage_counts), check.names = FALSE)
+```
+
+#### What the naming rules mean
+
+After matching family names at the start of each label, 122 games were still
+unmatched. Fourteen naming rules resolved 120 of them. The other two were labeled
+`Undefined`. We apply a rule only when no family matched and there is no
+unresolved tie. The rule replaces a leading phrase, keeps the rest of the label
+and checks the revised text against Lichess again. We accept the result only
+when one rule applies and it resolves to the intended family.
+
+```{r}
+#| results: asis
+aliases <- read_csv("config/opening_aliases.csv", show_col_types = FALSE, progress = FALSE)
+patterns <- c("^Caro Kann Defense$", "^Van t Kruijs Opening$",
+  "^Kings Fianchetto Opening", "^Giuoco Piano Game$",
+  "^Queens Pawn Opening Accelerated London", "^Reti Opening", "^Undefined$")
+examples <- bind_rows(lapply(patterns, function(pattern) {
+  report_labels |> filter(str_detect(raw_opening, pattern)) |> slice_head(n = 1)
+})) |> left_join(aliases |> select(alias_id, rule_type),
+                by = c("opening_alias_id" = "alias_id")) |>
+  mutate(explanation = case_when(
+    opening_alias_id == "A01" ~ "Broad family grouping",
+    opening_match_status == "normalized_exact" ~ "Formatting correction",
+    opening_match_status == "placeholder" ~ "Unresolved placeholder",
+    TRUE ~ rule_type)) |>
+  select(raw_opening, normalized_opening, opening_family, explanation)
+stopifnot(nrow(examples) == length(patterns))
+names(examples) <- c("Original label", "Comparison key before aliases", "Assigned family", "Reason")
+tbl(examples, "Observed labels from the game-level matching evidence")
+```
+
+We use **naming rules** as an umbrella term because these cases are not all
+synonyms. Removing punctuation fixes presentation. The
+[King's Fianchetto / Hungarian rule](https://www.chess.com/openings/Kings-Fianchetto-Opening)
+resolves an alternate name. By contrast, the
+[Giuoco Piano / Italian Game rule](https://www.chess.com/openings/Giuoco-Piano-Game)
+groups a named variation under its parent. That is useful for our family-level
+question, but loses detail and should not be described as an exact synonym.
+
+Two further choices need interpretation rather than more character cleaning.
+First, the `Queens Pawn Opening` rule maps to broad **Queen's Pawn Game**,
+including labels with London-system suffixes. This is an explicit family-level
+aggregation and affects 50 games. These systems can still have different
+variations within that family. The [Chess.com broad Queen's Pawn definition](https://www.chess.com/openings/Queens-Pawn-Opening)
+and the local Lichess reference support retaining the parent name. We chose this
+broad grouping for the family-level analysis. Second, Chess.com's broad `Reti Opening` refers to `1.Nf3`,
+for which the local Lichess family is **Zukertort Opening**. Lichess's accented
+Réti family is narrower. The [Chess.com Réti explanation](https://www.chess.com/openings/Reti-Opening)
+explains the difference in how the name is used. Removing accents would not
+resolve that difference. This affects six games and is limited to the observed
+leading phrase. We are aligning the sources' labels, not independently verifying
+each game's moves.
+
+The table below separates these decisions. We show Queen's Pawn separately
+because its rule includes broad grouping as well as a naming difference.
+
+```{r}
+#| results: asis
+rule_impact <- report_games |> filter(!is.na(opening_alias_id)) |>
+  left_join(aliases |> select(alias_id, rule_type),
+            by = c("opening_alias_id" = "alias_id")) |>
+  mutate(decision = case_when(
+    opening_alias_id == "A01" ~ "Broad Queen's Pawn family policy",
+    rule_type == "alternate family name" ~ "Other alternate family labels",
+    rule_type == "variation to parent family" ~ "Variation grouped into parent family",
+    rule_type == "source taxonomy difference" ~ "Source-taxonomy alignment",
+    rule_type == "possessive spelling" ~ "Possessive spelling",
+    rule_type == "word spacing" ~ "Word spacing")) |>
+  group_by(decision) |>
+  summarise(Games = n(), `Distinct raw labels` = n_distinct(raw_opening), .groups = "drop") |>
+  rename(Decision = decision)
+stopifnot(sum(rule_impact$Games) == 120, sum(rule_impact$`Distinct raw labels`) == 80,
+          !anyNA(rule_impact$Decision))
+tbl(rule_impact, "The reviewed rules recover 120 games across 80 distinct labels", digits = 0)
+```
+
+<details class="source-code"><summary>All 14 reviewed alias rules, with affected games and evidence links</summary><div>
+
+```{r}
+#| results: asis
+counts <- report_games |> filter(!is.na(opening_alias_id)) |> count(opening_alias_id, name = "Games")
+alias_display <- aliases |> left_join(counts, by = c("alias_id" = "opening_alias_id")) |>
+  select(alias_id, source_prefix, target_family, rule_type, Games, source_url)
+names(alias_display) <- c("ID", "Leading comparison phrase", "Target family", "Rule type", "Games", "Evidence URL")
+tbl(alias_display)
+```
+
+The linked source pages and local Lichess entries explain the naming differences
+behind these rules. We chose broad family grouping for this analysis because
+our question compares families rather than detailed variations. Each version uses the same naming rules and builds its own reference and lookup. We retain the original labels,
+comparison keys, rule IDs and assigned families so the decisions can be checked.
+
+</div></details>
+
+#### Check the improvement on the same games
+
+```{r}
+#| results: asis
+tbl(stage_table, "Cumulative matching coverage over the same 962 original games")
+```
+
+The final result is **960 matched games (99.79%) across 45 represented families**.
+The only unresolved raw label is `Undefined`, appearing twice. Those games remain
+in the main game table and can still contribute to the weather comparison when
+eligible. An unresolved opening excludes a game only from analyses that need a
+known family.

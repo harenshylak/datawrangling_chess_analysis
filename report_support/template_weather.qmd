@@ -1,0 +1,102 @@
+```{r}
+#| label: explain-weather-results
+#| include: false
+report_games <- game_weather
+stopifnot(nrow(report_games) == 962, n_distinct(report_games$game_id) == 962,
+  sum(report_games$weather_match) == 881)
+```
+
+#### Make the dates comparable
+
+The weather connection is part of preparing the game table. We keep the single
+Chennai station, select its date and measurement fields, and prepare a daily
+join key. The table below shows the different date representations in the sources.
+
+| Source field | Original representation | How we use it |
+| --- | --- | --- |
+| Chess.com `date` | Padded text such as `2014.06.20` | Parse separately to check agreement with `gameDate` |
+| Chess.com `gameDate` | Excel date/time value | Use its calendar date as `game_date` |
+| NOAA `DATE` | CSV text such as `2014-06-20` | Parse the year-month-day text as `weather_date` |
+
+We do not shift timestamps or infer where a game was played. This joins the
+calendar date supplied with each game to the station's calendar date. Before
+joining, we check the station ID, missing date keys and duplicate weather dates.
+The 4,107 NOAA rows have unique dates, so each game can acquire at most one
+weather record. The four tabs in Step 6 show the date preparation and join.
+
+#### Keep every game and show what the join produces
+
+We use a left join from games to weather on the prepared date keys. The examples
+below are selected from the resulting game table. The first two games share one
+NOAA day. The third has an observed precipitation value. The last two have no
+NOAA record, for different reasons.
+
+<div class="weather-example">
+
+```{r}
+#| results: asis
+join_ids <- c("839446636", "839478272", "841150280", "108309651619", "142338431040")
+example_weather <- report_games |> filter(game_id %in% join_ids) |>
+  arrange(game_date, game_id) |>
+  select(game_id, game_date, weather_status, tavg_f, prcp)
+stopifnot(nrow(example_weather) == 5)
+names(example_weather) <- c("Game ID", "Game date", "Weather status", "TAVG (inferred °F)", "PRCP (supplied scale)")
+tbl(example_weather, "Actual output of the daily-weather left join. A dash means missing.")
+```
+
+</div>
+
+The two June 20 games both receive TAVG 91 and missing PRCP. Missing precipitation
+does not mean zero rain. In contrast, the original NOAA row for August 24, 2025
+in @sec-grain-examples actually records PRCP as zero. We preserve that distinction.
+
+```{r}
+#| results: asis
+grain_checks <- data.frame(
+  Stage = c("Original games", "After opening lookup", "After weather join"),
+  Rows = c(nrow(chess), nrow(opening_games), nrow(report_games)),
+  `Unique game IDs` = c(nrow(chess) - sum(duplicated(chess$gameId)), n_distinct(opening_games$game_id), n_distinct(report_games$game_id)),
+  check.names = FALSE)
+stopifnot(all(grain_checks$Rows == 962), all(grain_checks$`Unique game IDs` == 962))
+tbl(grain_checks, "Both enrichments preserve the original game grain", digits = 0)
+```
+
+#### Separate date coverage from measurement availability
+
+Of the 962 games, 883 fall within NOAA's inclusive date range. Two of those
+fall on missing calendar dates. Another 79 games occur after August 24, 2025,
+and none occur before coverage begins. We retain all these games with explicit
+weather status and missing measurements.
+
+```{r}
+#| results: asis
+weather_counts <- c(sum(report_games$weather_match),
+  sum(report_games$weather_status == "missing_date_within_coverage"), sum(report_games$weather_status == "after_coverage"))
+weather_coverage <- data.frame(
+  Status = c("Matched NOAA date", "Missing date within coverage", "After NOAA coverage"),
+  Games = sprintf("%d (%.2f%%)", as.integer(weather_counts), weather_counts / nrow(report_games) * 100))
+stopifnot(sum(weather_counts) == nrow(report_games))
+tbl(weather_coverage, "Weather-date coverage across all 962 games")
+```
+
+A successful date join does not mean every weather field was measured. TAVG is
+available for all 881 date-matched games, but PRCP for only 278. We also audit
+TMAX and TMIN, even though the final analysis uses TAVG and retains only TAVG
+and PRCP in the game table.
+
+```{r}
+#| results: asis
+measurement_fields <- c("tavg", "prcp", "tmax", "tmin")
+available <- vapply(measurement_fields, function(field) sum(report_games$weather_match & !is.na(report_games[[if (field == "tavg") "tavg_f" else field]])), numeric(1))
+measurement_coverage <- data.frame(Field = toupper(measurement_fields),
+  `Games with a measurement` = available,
+  `Matched games missing the measurement` = sum(report_games$weather_match) - available,
+  check.names = FALSE)
+tbl(measurement_coverage, "Measurement availability among the 881 date-matched games", digits = 0)
+```
+
+This is why we use temperature for the small comparison and leave precipitation
+out of the analysis. We keep missing values rather than filling them with zero.
+The Fahrenheit interpretation remains inferred, as described in the source
+section. Celsius conversions depend on that assumption. No sunshine or
+cloud-cover classification is created.

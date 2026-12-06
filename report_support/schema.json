@@ -1,0 +1,112 @@
+[
+  [
+    "game_id",
+    "Text",
+    "Original exact decimal game identifier"
+  ],
+  [
+    "game_date",
+    "Date",
+    "Calendar date from gameDate; dotted source date cross-checked"
+  ],
+  [
+    "raw_user_result",
+    "Text",
+    "Unchanged player-perspective outcome"
+  ],
+  [
+    "raw_result",
+    "Text",
+    "Unchanged detailed source result code"
+  ],
+  [
+    "result",
+    "Category",
+    "Win, Loss, Draw or Abandoned"
+  ],
+  [
+    "analysis_eligible",
+    "Boolean",
+    "True for Win/Loss/Draw"
+  ],
+  [
+    "user_color",
+    "Text",
+    "Original white/black"
+  ],
+  [
+    "user_rating",
+    "Integer",
+    "Original player rating"
+  ],
+  [
+    "opponent_rating",
+    "Integer",
+    "Original opponent rating"
+  ],
+  [
+    "rating_difference",
+    "Integer",
+    "user_rating minus opponent_rating"
+  ],
+  [
+    "time_class",
+    "Text",
+    "Original rapid/blitz/daily"
+  ],
+  [
+    "raw_opening",
+    "Text",
+    "Unchanged Chess.com label"
+  ],
+  [
+    "normalized_opening",
+    "Nullable text",
+    "Comparison key before aliases"
+  ],
+  [
+    "opening_family",
+    "Nullable text",
+    "Resolved Lichess family"
+  ],
+  [
+    "opening_match_status",
+    "Category",
+    "Earliest successful stage or unresolved reason"
+  ],
+  [
+    "opening_alias_id",
+    "Nullable text",
+    "Successful documented alias ID, if any"
+  ],
+  [
+    "weather_match",
+    "Boolean",
+    "NOAA date exists, regardless of measurement availability"
+  ],
+  [
+    "weather_status",
+    "Category",
+    "Matched, outside coverage, or missing date inside coverage"
+  ],
+  [
+    "tavg_f",
+    "Nullable real",
+    "Supplied TAVG, interpreted as Fahrenheit; units unverified"
+  ],
+  [
+    "tavg_c",
+    "Nullable real",
+    "Conditional Fahrenheit-to-Celsius conversion"
+  ],
+  [
+    "temperature_band",
+    "Nullable category",
+    "cooler \u226483, moderate >83 and \u226488, hotter >88"
+  ],
+  [
+    "prcp",
+    "Nullable real",
+    "Original precipitation; units unverified, no imputation"
+  ]
+]

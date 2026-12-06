@@ -1,0 +1,15 @@
+alias_id,source_prefix,target_family,rule_type,reference_name,source_url
+A01,queens pawn opening,Queen's Pawn Game,alternate family name,Queen's Pawn Game,https://www.chess.com/openings/Queens-Pawn-Opening
+A02,giuoco piano game,Italian Game,variation to parent family,Italian Game: Giuoco Piano,https://www.chess.com/openings/Giuoco-Piano-Game
+A03,van t kruijs opening,Van't Kruijs Opening,word spacing,Van't Kruijs Opening,https://www.chess.com/openings/Van-t-Kruijs-Opening
+A04,kings fianchetto opening,Hungarian Opening,alternate family name,Hungarian Opening,https://www.chess.com/openings/Kings-Fianchetto-Opening
+A05,indian game,Indian Defense,alternate family name,Indian Defense,https://www.chess.com/openings/Indian-Game
+A06,alekhines defense,Alekhine Defense,possessive spelling,Alekhine Defense,https://www.chess.com/openings/Alekhines-Defense
+A07,reti opening,Zukertort Opening,source taxonomy difference,Zukertort Opening,https://www.chess.com/openings/Reti-Opening
+A08,owens defense,Owen Defense,possessive spelling,Owen Defense,https://www.chess.com/openings/Owens-Defense
+A09,nimzowitsch larsen attack,Nimzo-Larsen Attack,alternate family name,Nimzo-Larsen Attack,https://www.chess.com/openings/Nimzowitsch-Larsen-Attack
+A10,alapin sicilian defense,Sicilian Defense,variation to parent family,Sicilian Defense: Alapin Variation,https://www.chess.com/openings/Alapin-Sicilian-Defense
+A11,birds opening,Bird Opening,possessive spelling,Bird Opening,https://www.chess.com/openings/Birds-Opening
+A12,anderssen opening,Anderssen's Opening,possessive spelling,Anderssen's Opening,https://www.chess.com/openings/Anderssen-Opening
+A13,closed sicilian defense,Sicilian Defense,variation to parent family,Sicilian Defense: Closed,https://www.chess.com/openings/Closed-Sicilian-Defense
+A14,old benoni defense,Benoni Defense,variation to parent family,Benoni Defense: Old Benoni,https://www.chess.com/openings/Old-Benoni-Defense
